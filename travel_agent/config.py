@@ -17,9 +17,16 @@ def _get(name: str, default: str | None = None) -> str | None:
 
 @dataclass(frozen=True)
 class Settings:
-    openai_model: str = _get("OPENAI_MODEL", "gpt-4.1-mini")
-    openai_base_url: str | None = _get("OPENAI_BASE_URL")
-    embedding_model: str = _get("EMBEDDING_MODEL", "text-embedding-3-small")
+    # OpenRouter takes priority when its key is set; otherwise any OpenAI-compatible API.
+    openrouter_api_key: str | None = _get("OPENROUTER_API_KEY")
+    openai_model: str = _get("LLM_MODEL", _get("OPENAI_MODEL", "gpt-4.1-mini"))
+    openai_base_url: str | None = _get(
+        "OPENAI_BASE_URL", "https://openrouter.ai/api/v1" if _get("OPENROUTER_API_KEY") else None
+    )
+    embedding_model: str = _get(
+        "EMBEDDING_MODEL",
+        "openai/text-embedding-3-small" if _get("OPENROUTER_API_KEY") else "text-embedding-3-small",
+    )
     database_url: str | None = _get("DATABASE_URL")
     redis_url: str | None = _get("REDIS_URL")
     cache_threshold: float = float(_get("SEMANTIC_CACHE_THRESHOLD", "0.95"))

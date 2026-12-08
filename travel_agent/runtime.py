@@ -14,22 +14,30 @@ from .graph import build_graph
 from .persistence import Persistence, build_persistence
 
 
+def _client_kwargs() -> dict[str, Any]:
+    kwargs: dict[str, Any] = {}
+    if settings.openai_base_url:
+        kwargs["base_url"] = settings.openai_base_url
+    if settings.openrouter_api_key:
+        kwargs["api_key"] = settings.openrouter_api_key
+    return kwargs
+
+
 def make_llm(temperature: float = 0.2):
     from langchain_openai import ChatOpenAI
 
-    kwargs: dict[str, Any] = {"model": settings.openai_model, "temperature": temperature}
-    if settings.openai_base_url:
-        kwargs["base_url"] = settings.openai_base_url
-    return ChatOpenAI(**kwargs)
+    return ChatOpenAI(model=settings.openai_model, temperature=temperature, **_client_kwargs())
 
 
 def make_embedder():
     from langchain_openai import OpenAIEmbeddings
 
-    kwargs: dict[str, Any] = {"model": settings.embedding_model}
-    if settings.openai_base_url:
-        kwargs["base_url"] = settings.openai_base_url
-    emb = OpenAIEmbeddings(**kwargs)
+    kwargs = _client_kwargs()
+    if kwargs.get("base_url"):
+        # Non-OpenAI endpoints (OpenRouter etc.) expect plain strings, not
+        # pre-tokenised arrays, so skip LangChain's client-side tokenisation.
+        kwargs["check_embedding_ctx_length"] = False
+    emb = OpenAIEmbeddings(model=settings.embedding_model, **kwargs)
     return emb.embed_query
 
 

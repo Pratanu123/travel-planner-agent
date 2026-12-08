@@ -114,13 +114,13 @@ git clone https://github.com/Pratanu123/travel-planner-agent.git
 cd travel-planner-agent
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-cp .env.example .env        # then fill in at least OPENAI_API_KEY
+cp .env.example .env        # then fill in OPENROUTER_API_KEY + LLM_MODEL (or OPENAI_API_KEY)
 streamlit run app.py
 ```
 
-With only `OPENAI_API_KEY` set, the app runs entirely in memory (the sidebar shows `Checkpoints: memory · Cache: memory`). Add the services below one at a time.
+With only an LLM key set, the app runs entirely in memory (the sidebar shows `Checkpoints: memory · Cache: memory`). Add the services below one at a time.
 
-Any OpenAI-compatible provider works: set `OPENAI_BASE_URL` and `OPENAI_MODEL` (the model must support tool calling, and the provider must offer an embeddings endpoint for the semantic cache, or the cache is disabled).
+**LLM provider.** With `OPENROUTER_API_KEY` set, the app uses `https://openrouter.ai/api/v1` for chat and `openai/text-embedding-3-small` for cache embeddings automatically; pick any model that supports tool calling from [openrouter.ai/models](https://openrouter.ai/models) and put its id in `LLM_MODEL`. Any other OpenAI-compatible provider works via `OPENAI_API_KEY` + `OPENAI_BASE_URL` + `LLM_MODEL`.
 
 ### Tests
 
@@ -133,6 +133,8 @@ The tests use a scripted fake chat model, an in-memory checkpointer and mocked H
 ---
 
 ## Set up the services
+
+> Step-by-step with screenshots-level detail (where to click, where each value goes): **[docs/SETUP.md](docs/SETUP.md)**.
 
 ### 1. Supabase Postgres (checkpoints, preferences, trips)
 
@@ -169,8 +171,8 @@ PROMPT_VERSION=v1 python -m evals.run_eval   # compare prompt versions as experi
 3. Paste your secrets in TOML form (same keys as `.env.example`):
 
 ```toml
-OPENAI_API_KEY = "sk-..."
-OPENAI_MODEL = "gpt-4.1-mini"
+OPENROUTER_API_KEY = "sk-or-v1-..."
+LLM_MODEL = "<provider>/<model-id>"
 DATABASE_URL = "postgresql://...:5432/postgres?sslmode=require"
 REDIS_URL = "redis://default:...@...:..."
 LANGSMITH_TRACING = "true"
