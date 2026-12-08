@@ -134,7 +134,7 @@ The tests use a scripted fake chat model, an in-memory checkpointer and mocked H
 
 ## Set up the services
 
-> Step-by-step with screenshots-level detail (where to click, where each value goes): **[docs/SETUP.md](docs/SETUP.md)**.
+> Step-by-step guide (where to click, where each value goes): **[docs/SETUP.md](docs/SETUP.md)**.
 
 ### 1. Supabase Postgres (checkpoints, preferences, trips)
 
