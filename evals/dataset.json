@@ -1,0 +1,20 @@
+[
+  {"query": "Suggest some beach destinations in India for December", "expected_tools": ["search_destinations"]},
+  {"query": "Where can I go in the mountains in June for under 2000 rupees a day?", "expected_tools": ["search_destinations"]},
+  {"query": "I want a spiritual, vegetarian-friendly trip in November. Ideas?", "expected_tools": ["search_destinations"]},
+  {"query": "What are the must-see places in Jaipur?", "expected_tools": ["get_attractions"]},
+  {"query": "When is the best time to visit Leh-Ladakh and what should I see?", "expected_tools": ["get_attractions"]},
+  {"query": "How much will a 5 day mid-range trip to Goa cost for 2 people?", "expected_tools": ["estimate_budget"]},
+  {"query": "Estimate a luxury 4-day Udaipur trip for a couple, flights are 9000 per person", "expected_tools": ["estimate_budget"]},
+  {"query": "Budget backpacking in Rishikesh for 6 days, solo. Total cost?", "expected_tools": ["estimate_budget"]},
+  {"query": "What's the weather in Manali this week?", "expected_tools": ["get_weather"]},
+  {"query": "Will it rain in Pondicherry over the next 3 days?", "expected_tools": ["get_weather"]},
+  {"query": "Remember that I'm vegetarian.", "expected_tools": ["save_preference"]},
+  {"query": "Note for future trips: I never take flights before 9am.", "expected_tools": ["save_preference"]},
+  {"query": "What preferences have you saved about me?", "expected_tools": ["recall_preferences"]},
+  {"query": "Plan a 3 day Goa itinerary for 2 people with a 40000 rupee budget, mid-range", "expected_tools": ["estimate_budget", "build_itinerary"]},
+  {"query": "Make me a 4-day Kerala plan, solo, around 25k INR total", "expected_tools": ["estimate_budget", "build_itinerary"]},
+  {"query": "I'm vegetarian. Plan a 2-day Varanasi trip on a 10k budget.", "expected_tools": ["save_preference", "build_itinerary"]},
+  {"query": "Compare the cost of 3 days in Coorg vs 3 days in Darjeeling, mid-range", "expected_tools": ["estimate_budget"]},
+  {"query": "Top things to do in Bali and roughly what 5 days would cost", "expected_tools": ["get_attractions", "estimate_budget"]}
+]

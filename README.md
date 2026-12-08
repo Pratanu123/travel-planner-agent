@@ -1,0 +1,200 @@
+# Travel Planner Agent
+
+A small, production-shaped **Applied AI** project: a travel-planning agent built with **LangGraph** that researches destinations, estimates budgets, checks the weather, remembers your preferences and produces a structured day-by-day itinerary.
+
+The point of the project is the plumbing around the LLM, not just the prompt:
+
+| Concept | How it is shown here |
+|---|---|
+| Tool-calling agent loop | `agent -> tools -> agent` graph with LangGraph's prebuilt `ToolNode` |
+| Durable short-term memory | Every graph step checkpointed in **Supabase Postgres** (`PostgresSaver`) |
+| Long-term memory | User preferences in the LangGraph **Store** (`PostgresStore`), shared across conversations |
+| Time travel | List checkpoints, **replay** from any step, **fork** with an edited message (Goa → Kerala) and compare branches side by side |
+| Structured output | The final plan is a validated **Pydantic** `Itinerary`, saved to a `trips` table |
+| Cost and latency control | **Redis** semantic cache, message trimming to a token budget, auto-summarisation of long threads |
+| Observability and evals | **LangSmith** tracing on every run, an 18-query tool-selection eval set, versioned prompts |
+| UI | **Streamlit** with token and tool-event streaming |
+
+Everything also runs **fully in-memory** with only an LLM key, so you can try it before setting up any infrastructure.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U[User] --> UI[Streamlit UI<br/>Plan · Time Travel · Trips]
+    UI -->|first turn of a thread| C{Redis<br/>semantic cache}
+    C -- hit --> UI
+    C -- miss --> G
+
+    subgraph G[LangGraph]
+        direction LR
+        S((START)) --> A[agent<br/>LLM + tools]
+        A -- tool calls --> T[ToolNode]
+        T --> A
+        A -- long history --> Z[summarize]
+        A -- done --> E((END))
+        Z --> E
+    end
+
+    T --> W[(Open-Meteo<br/>weather API)]
+    T --> D[(Destination<br/>catalogue)]
+    G <-->|checkpoints| PG[(Supabase Postgres)]
+    G <-->|preferences Store| PG
+    T -->|build_itinerary| PG
+    G -. traces .-> LS[LangSmith]
+```
+
+### Tools
+
+| Tool | What it does |
+|---|---|
+| `search_destinations` | Ranks destinations by interests, travel month, daily budget, domestic only |
+| `get_attractions` | Highlights and best months for a destination |
+| `estimate_budget` | Stay / food / local transport / activities breakdown + 10% buffer, in INR |
+| `get_weather` | 1–7 day forecast from [Open-Meteo](https://open-meteo.com/) (free, no key) |
+| `save_preference` / `recall_preferences` | Long-term traveler preferences (diet, flight timing, budget style…) |
+| `build_itinerary` | Takes a full Pydantic `Itinerary` as arguments, validates it, saves it to `trips` |
+
+> The destination catalogue and costs in `travel_agent/data.py` are hand-written, illustrative figures for learning. They are **not** live prices.
+
+### Memory, in one paragraph
+
+*Short-term* memory is the thread's message history, checkpointed after every node by `PostgresSaver`, keyed by `thread_id`. *Long-term* memory is the LangGraph `Store`, namespaced by `("users", user_id, "preferences")`, so a preference saved in one conversation is injected into the system prompt of every later one. Before each LLM call the history is **trimmed** to `MAX_CONTEXT_TOKENS`, and once a thread exceeds `SUMMARIZE_AFTER_MESSAGES` the older messages are **summarised** into state and removed, which keeps cost flat on long chats.
+
+### Time travel: replay and fork
+
+```python
+from travel_agent import time_travel as tt
+
+tt.list_checkpoints(graph, thread_id)          # get_state_history -> table in the UI
+tt.replay(graph, thread_id, checkpoint_id)     # invoke(None, config_with_checkpoint_id)
+tt.fork(graph, thread_id, checkpoint_id,       # update_state() on the past checkpoint,
+        "Plan 3 days in Kerala")               # reusing the message id so it is replaced
+```
+
+In the **⏪ Time Travel** tab, pick a past user turn, edit it, and click **Fork**. The original and forked answers are shown side by side; both branches stay in the checkpoint history.
+
+### Semantic cache
+
+Only the **first question of a new thread** is cached, because later turns depend on conversation history. The question is embedded; if a previous question has cosine similarity ≥ `SEMANTIC_CACHE_THRESHOLD` (default `0.95`) the cached answer is returned without calling the LLM or tools. Entries expire after `SEMANTIC_CACHE_TTL_SECONDS`. Redis also holds lightweight per-session metadata. The implementation is deliberately plain Redis hashes and lists (no RediSearch module needed) so it is easy to read; see the roadmap for the vector-index upgrade.
+
+---
+
+## Project layout
+
+```
+app.py                     Streamlit UI (chat, Time Travel, Trips)
+travel_agent/
+  graph.py                 StateGraph: agent / tools / summarize, trimming, routing
+  tools.py                 The 7 tools
+  models.py                Pydantic Itinerary / DayPlan / Activity
+  persistence.py           PostgresSaver + PostgresStore + trips repo (in-memory fallback)
+  cache.py                 Redis semantic cache + session data (in-memory fallback)
+  time_travel.py           history / replay / fork helpers
+  prompts.py               Versioned system prompts (PROMPT_VERSION)
+  runtime.py               Wires everything together, streaming events for the UI
+  data.py                  Small destination catalogue
+evals/
+  dataset.json             18 queries with expected tool calls
+  run_eval.py              Tool-selection evaluator (local or LangSmith experiment)
+migrations/001_init.sql    trips table for Supabase
+tests/                     Offline tests (scripted fake LLM, no network)
+```
+
+---
+
+## Run it locally
+
+Requires Python 3.11+.
+
+```bash
+git clone https://github.com/Pratanu123/travel-planner-agent.git
+cd travel-planner-agent
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+cp .env.example .env        # then fill in at least OPENAI_API_KEY
+streamlit run app.py
+```
+
+With only `OPENAI_API_KEY` set, the app runs entirely in memory (the sidebar shows `Checkpoints: memory · Cache: memory`). Add the services below one at a time.
+
+Any OpenAI-compatible provider works: set `OPENAI_BASE_URL` and `OPENAI_MODEL` (the model must support tool calling, and the provider must offer an embeddings endpoint for the semantic cache, or the cache is disabled).
+
+### Tests
+
+```bash
+pytest
+```
+
+The tests use a scripted fake chat model, an in-memory checkpointer and mocked HTTP, so they need no keys or network. They cover the tools, routing, trimming, summarisation, preference injection, replay/fork, streaming and the semantic cache.
+
+---
+
+## Set up the services
+
+### 1. Supabase Postgres (checkpoints, preferences, trips)
+
+1. Create a project at [supabase.com](https://supabase.com/).
+2. **SQL Editor** → paste `migrations/001_init.sql` → **Run**.
+3. **Connect** (or Project Settings → Database) → copy the **Session pooler** connection string (port `5432`) and put it in `DATABASE_URL`, adding `?sslmode=require`.
+   The direct connection also works if your network has IPv6. Avoid the transaction pooler (port `6543`) for long-lived app connections.
+4. Start the app. LangGraph creates its own checkpoint and store tables on first connect (`setup()` is idempotent).
+
+### 2. Redis Cloud (semantic cache)
+
+1. Create a free database at [redis.io/cloud](https://redis.io/cloud/).
+2. Copy the public endpoint and default user password into `REDIS_URL`, e.g. `redis://default:<password>@<host>:<port>` (use `rediss://` if you enable TLS).
+
+### 3. LangSmith (tracing and evals)
+
+1. Create an API key at [smith.langchain.com](https://smith.langchain.com/) → Settings → API Keys.
+2. Set `LANGSMITH_TRACING=true`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`.
+3. Every chat turn is now traced with `prompt_version` and `user_id` as metadata, and the UI shows an **Open last run in LangSmith** button.
+4. Run the eval:
+
+```bash
+python -m evals.run_eval --local             # quick check in the terminal
+python -m evals.run_eval                     # uploads dataset + experiment to LangSmith
+PROMPT_VERSION=v1 python -m evals.run_eval   # compare prompt versions as experiments
+```
+
+---
+
+## Deploy on Streamlit Community Cloud
+
+1. Push this repo to GitHub (public or private).
+2. At [share.streamlit.io](https://share.streamlit.io/) → **Create app** → pick the repo, branch `main`, main file `app.py`. Under **Advanced settings** choose Python 3.11+.
+3. Paste your secrets in TOML form (same keys as `.env.example`):
+
+```toml
+OPENAI_API_KEY = "sk-..."
+OPENAI_MODEL = "gpt-4.1-mini"
+DATABASE_URL = "postgresql://...:5432/postgres?sslmode=require"
+REDIS_URL = "redis://default:...@...:..."
+LANGSMITH_TRACING = "true"
+LANGSMITH_API_KEY = "lsv2_..."
+LANGSMITH_PROJECT = "travel-planner-agent"
+```
+
+`app.py` copies Streamlit secrets into environment variables at startup, so the same code works locally and hosted.
+
+**Why not Vercel?** The agent is a stateful, long-running Python process (streaming, DB connection pools, multi-step tool loops). Streamlit Community Cloud runs it as-is. Vercel's serverless functions fit a stateless API layer better; a later version could split the graph into a FastAPI/LangGraph server and put a Next.js front end on Vercel.
+
+> Note: the demo has no authentication. The "user id" in the sidebar is a plain text field, so anyone with the URL can read that user's saved preferences and trips. Add Streamlit's built-in auth or put it behind a login before sharing it publicly with real data.
+
+---
+
+## Roadmap
+
+- **Human-in-the-loop**: `interrupt()` before `build_itinerary` so the user approves the draft plan, then `Command(resume=...)`.
+- **Semantic preference search**: enable the `PostgresStore` vector index (pgvector) and search preferences by meaning.
+- **Redis vector index**: move the semantic cache to a RediSearch/vector index once the entry count grows.
+- **Real data sources**: flights/hotels APIs instead of the static catalogue.
+- **LLM-as-judge evals**: itinerary quality and preference adherence, not just tool selection.
+- **Auth**: per-user login instead of a free-text user id.
+
+## License
+
+MIT
