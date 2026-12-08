@@ -88,7 +88,7 @@ class AccountService:
     def register(self, username: str, pin: str, display_name: str = "") -> Account:
         uname = validate(username, pin)
         if self.repo._get(uname):
-            raise AccountError("That username is taken. If it's yours, use "I've been here before".")
+            raise AccountError("That username is taken. If it's yours, use the \"I've been here before\" tab.")
         row = {
             "user_id": str(uuid.uuid4()), "username": uname,
             "display_name": (display_name or uname).strip()[:60],
