@@ -31,3 +31,25 @@ def test_semantic_cache_skips_llm_on_repeat_question_in_new_thread():
     assert len(llm.calls) == calls_before  # no LLM call
     # The cached exchange is recorded in the new thread's state.
     assert len(planner.graph.get_state({"configurable": {"thread_id": "t2"}}).values["messages"]) == 2
+
+
+def test_threads_are_listed_per_user_only():
+    from travel_agent.tools import list_threads
+
+    planner, _ = make_planner([AIMessage("a"), AIMessage("b")])
+    list(planner.stream("goa trip", "t-a", "user-a"))
+    list(planner.stream("kerala trip", "t-b", "user-b"))
+    store = planner.persistence.store
+    assert [t[0] for t in list_threads(store, "user-a")] == ["t-a"]
+    assert [t[0] for t in list_threads(store, "user-b")] == ["t-b"]
+
+
+def test_cache_not_shared_between_different_preferences():
+    from travel_agent.tools import save_preferences
+
+    planner, llm = make_planner([AIMessage("veg plan"), AIMessage("non-veg plan")])
+    save_preferences(planner.persistence.store, "veg-user", {"diet": "vegetarian"})
+    list(planner.stream("goa trip 3 days", "t1", "veg-user"))
+    events = list(planner.stream("goa trip 3 days", "t2", "other-user"))
+    assert events[0].kind != "cache_hit"
+    assert events[-1].data == "non-veg plan"

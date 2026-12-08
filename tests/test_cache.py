@@ -34,3 +34,10 @@ def test_session_data():
     cache = SemanticCache(InMemoryKV(), fake_embed)
     cache.touch_session("t1", user_id="u1")
     assert cache.get_session("t1")["user_id"] == "u1"
+
+
+def test_scopes_isolate_answers():
+    cache = SemanticCache(InMemoryKV(), fake_embed, threshold=0.9)
+    cache.store("3 days goa beach trip", "veg-friendly plan", scope="veg")
+    assert cache.lookup("3 days goa beach trip", scope="veg")["answer"] == "veg-friendly plan"
+    assert cache.lookup("3 days goa beach trip", scope="other") is None

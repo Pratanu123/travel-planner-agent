@@ -8,7 +8,8 @@ We only cache first-turn questions because later turns depend on the
 conversation history, so caching them would return wrong answers.
 
 Storage layout in Redis (kept deliberately simple, no RediSearch module needed):
-  semcache:index          -> list of entry ids (newest first, capped)
+  semcache:index[:<scope>] -> list of entry ids (newest first, capped); scope =
+                             fingerprint of the traveler's preferences
   semcache:entry:<id>     -> hash {question, answer, embedding(json)} with TTL
   session:<thread_id>     -> hash of lightweight session metadata
 """
@@ -52,11 +53,20 @@ class SemanticCache:
     def _s(v) -> str:
         return v.decode() if isinstance(v, bytes) else v
 
-    def lookup(self, question: str) -> dict | None:
-        """Return {'answer', 'question', 'score'} for the best match above threshold."""
+    @staticmethod
+    def _index(scope: str) -> str:
+        return f"semcache:index:{scope}" if scope else "semcache:index"
+
+    def lookup(self, question: str, scope: str = "") -> dict | None:
+        """Return {'answer', 'question', 'score'} for the best match above threshold.
+
+        `scope` partitions the cache (we pass a fingerprint of the traveler's
+        saved preferences) so an answer tailored to one traveler's preferences
+        is never served to someone with different ones.
+        """
         query_vec = self.embed(question)
         best: dict | None = None
-        for entry_id in self.kv.lrange("semcache:index", 0, MAX_ENTRIES - 1):
+        for entry_id in self.kv.lrange(self._index(scope), 0, MAX_ENTRIES - 1):
             raw = self.kv.hgetall(f"semcache:entry:{self._s(entry_id)}")
             if not raw:
                 continue  # expired
@@ -66,7 +76,7 @@ class SemanticCache:
                 best = {"answer": entry["answer"], "question": entry["question"], "score": score}
         return best
 
-    def store(self, question: str, answer: str) -> str:
+    def store(self, question: str, answer: str, scope: str = "") -> str:
         entry_id = uuid.uuid4().hex
         key = f"semcache:entry:{entry_id}"
         self.kv.hset(key, mapping={
@@ -74,8 +84,8 @@ class SemanticCache:
             "embedding": json.dumps(self.embed(question)), "created_at": str(time.time()),
         })
         self.kv.expire(key, self.ttl)
-        self.kv.lpush("semcache:index", entry_id)
-        self.kv.ltrim("semcache:index", 0, MAX_ENTRIES - 1)
+        self.kv.lpush(self._index(scope), entry_id)
+        self.kv.ltrim(self._index(scope), 0, MAX_ENTRIES - 1)
         return entry_id
 
     # ---- fast session data -------------------------------------------------

@@ -13,6 +13,7 @@ The point of the project is the plumbing around the LLM, not just the prompt:
 | Structured output | The final plan is a validated **Pydantic** `Itinerary`, saved to a `trips` table |
 | Cost and latency control | **Redis** semantic cache, message trimming to a token budget, auto-summarisation of long threads |
 | Observability and evals | **LangSmith** tracing on every run, an 18-query tool-selection eval set, versioned prompts |
+| Multi-user on a public URL | New / returning traveler sign-in (username + PIN), onboarding preferences, per-user conversations, trips and cache partitions |
 | UI | **Streamlit** with token and tool-event streaming |
 
 Everything also runs **fully in-memory** with only an LLM key, so you can try it before setting up any infrastructure.
@@ -76,6 +77,22 @@ tt.fork(graph, thread_id, checkpoint_id,       # update_state() on the past chec
 
 In the **⏪ Time Travel** tab, pick a past user turn, edit it, and click **Fork**. The original and forked answers are shown side by side; both branches stay in the checkpoint history.
 
+### Travelers: new vs returning
+
+The app is meant to be shared publicly, so the first screen asks **"I'm new here"** or **"I've been here before"**.
+
+- **New traveler**: picks a unique username and a 4–8 digit PIN, then fills a short preferences form (food, budget style, home city, travel timing, interests). These seed the same long-term Store the agent writes to.
+- **Returning traveler**: username + PIN, and their preferences, past conversations and trips come back.
+
+Why not just look people up by name? Two people can share a name, and on a public URL anyone could type someone else's name and overwrite their preferences. So:
+
+- Everything is keyed by a random internal `user_id` (UUID), never by the name. Usernames are unique and case-insensitive.
+- PINs are hashed with scrypt + per-user salt. Wrong PIN and unknown user return the same message, and 5 wrong PINs lock the account for 15 minutes.
+- The sidebar only lists the signed-in traveler's own conversations; there is no free-text thread id.
+- The semantic cache is partitioned by a fingerprint of the traveler's preferences, so a plan tailored to a vegetarian is never served to someone with different preferences.
+
+A PIN is a light guard for a demo, not real authentication: there is no PIN reset, and anyone who knows your username and PIN can sign in as you.
+
 ### Semantic cache
 
 Only the **first question of a new thread** is cached, because later turns depend on conversation history. The question is embedded; if a previous question has cosine similarity ≥ `SEMANTIC_CACHE_THRESHOLD` (default `0.95`) the cached answer is returned without calling the LLM or tools. Entries expire after `SEMANTIC_CACHE_TTL_SECONDS`. Redis also holds lightweight per-session metadata. The implementation is deliberately plain Redis hashes and lists (no RediSearch module needed) so it is easy to read; see the roadmap for the vector-index upgrade.
@@ -94,12 +111,14 @@ travel_agent/
   cache.py                 Redis semantic cache + session data (in-memory fallback)
   time_travel.py           history / replay / fork helpers
   prompts.py               Versioned system prompts (PROMPT_VERSION)
+  accounts.py              New / returning traveler sign-in (username + hashed PIN, lockout)
   runtime.py               Wires everything together, streaming events for the UI
   data.py                  Small destination catalogue
 evals/
   dataset.json             18 queries with expected tool calls
   run_eval.py              Tool-selection evaluator (local or LangSmith experiment)
 migrations/001_init.sql    trips table for Supabase
+migrations/002_travelers.sql  traveler accounts (username + hashed PIN)
 tests/                     Offline tests (scripted fake LLM, no network)
 ```
 
@@ -139,7 +158,7 @@ The tests use a scripted fake chat model, an in-memory checkpointer and mocked H
 ### 1. Supabase Postgres (checkpoints, preferences, trips)
 
 1. Create a project at [supabase.com](https://supabase.com/).
-2. **SQL Editor** → paste `migrations/001_init.sql` → **Run**.
+2. **SQL Editor** → paste `migrations/001_init.sql` → **Run**, then the same for `migrations/002_travelers.sql`.
 3. **Connect** (or Project Settings → Database) → copy the **Session pooler** connection string (port `5432`) and put it in `DATABASE_URL`, adding `?sslmode=require`.
    The direct connection also works if your network has IPv6. Avoid the transaction pooler (port `6543`) for long-lived app connections.
 4. Start the app. LangGraph creates its own checkpoint and store tables on first connect (`setup()` is idempotent).
@@ -184,7 +203,7 @@ LANGSMITH_PROJECT = "travel-planner-agent"
 
 **Why not Vercel?** The agent is a stateful, long-running Python process (streaming, DB connection pools, multi-step tool loops). Streamlit Community Cloud runs it as-is. Vercel's serverless functions fit a stateless API layer better; a later version could split the graph into a FastAPI/LangGraph server and put a Next.js front end on Vercel.
 
-> Note: the demo has no authentication. The "user id" in the sidebar is a plain text field, so anyone with the URL can read that user's saved preferences and trips. Add Streamlit's built-in auth or put it behind a login before sharing it publicly with real data.
+> Note: the username + PIN sign-in keeps travelers' data apart in a public demo, but it is not full authentication (no PIN reset, no email verification). Use Streamlit's built-in OIDC login or another identity provider before storing anything sensitive.
 
 ---
 
@@ -195,7 +214,7 @@ LANGSMITH_PROJECT = "travel-planner-agent"
 - **Redis vector index**: move the semantic cache to a RediSearch/vector index once the entry count grows.
 - **Real data sources**: flights/hotels APIs instead of the static catalogue.
 - **LLM-as-judge evals**: itinerary quality and preference adherence, not just tool selection.
-- **Auth**: per-user login instead of a free-text user id.
+- **Real auth**: Google/GitHub login (Streamlit OIDC) instead of username + PIN, with PIN reset.
 
 ## License
 

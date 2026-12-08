@@ -29,7 +29,7 @@ The base URL `https://openrouter.ai/api/v1` is set automatically when `OPENROUTE
 ## 2. Supabase Postgres (checkpoints, preferences, trips)
 
 1. Sign in at [supabase.com](https://supabase.com/dashboard) (GitHub login works) → **New project**. Choose a region close to you and **save the database password** you set.
-2. Left menu → **SQL Editor** → **New query** → paste the contents of `migrations/001_init.sql` → **Run**.
+2. Left menu → **SQL Editor** → **New query** → paste the contents of `migrations/001_init.sql` → **Run**. Repeat with `migrations/002_travelers.sql`.
 3. Click **Connect** at the top of the project page → choose **Session pooler** → copy the URI. It looks like:
    `postgresql://postgres.<project-ref>:<password>@aws-<n>-<region>.pooler.supabase.com:5432/postgres`
 4. Replace `[YOUR-PASSWORD]` with your database password. If it contains characters like `@ # / :`, URL-encode them (or reset the password to letters and numbers).

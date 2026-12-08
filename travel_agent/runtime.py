@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Iterator
@@ -12,6 +14,7 @@ from .cache import SemanticCache, build_cache
 from .config import settings
 from .graph import build_graph
 from .persistence import Persistence, build_persistence
+from .tools import load_preferences, register_thread
 
 
 def _client_kwargs() -> dict[str, Any]:
@@ -89,8 +92,11 @@ class TravelPlanner:
                run_id: uuid.UUID | None = None) -> Iterator[StreamEvent]:
         """Stream LLM tokens and tool events for one user turn."""
         new_thread = self.is_new_thread(thread_id)
+        if new_thread:
+            register_thread(self.persistence.store, user_id, thread_id, text)
+        scope = self.preference_scope(user_id)
         if new_thread and self.cache:
-            hit = self._safe(lambda: self.cache.lookup(text))
+            hit = self._safe(lambda: self.cache.lookup(text, scope))
             if hit:
                 # Record the cached exchange in the thread so history stays consistent.
                 self.graph.update_state(
@@ -124,10 +130,17 @@ class TravelPlanner:
                             yield StreamEvent("tool_result", {"name": msg.name, "content": str(msg.content)[:1500]})
 
         if new_thread and self.cache and final:
-            self._safe(lambda: self.cache.store(text, final))
+            self._safe(lambda: self.cache.store(text, final, scope))
         if self.cache:
             self._safe(lambda: self.cache.touch_session(thread_id, user_id=user_id))
         yield StreamEvent("done", final)
+
+    def preference_scope(self, user_id: str) -> str:
+        """Same preferences -> same cache partition; different -> isolated."""
+        prefs = load_preferences(self.persistence.store, user_id)
+        if not prefs:
+            return "noprefs"
+        return hashlib.sha256(json.dumps(prefs, sort_keys=True).encode()).hexdigest()[:16]
 
     @staticmethod
     def _safe(fn):

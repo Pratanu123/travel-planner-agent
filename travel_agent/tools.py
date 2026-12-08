@@ -175,6 +175,34 @@ def load_preferences(store, user_id: str) -> dict[str, str]:
     return {item.key: item.value.get("value", "") for item in items}
 
 
+def save_preferences(store, user_id: str, prefs: dict[str, str]) -> None:
+    """Bulk save used by the onboarding form (same namespace the agent uses)."""
+    for key, value in prefs.items():
+        if value:
+            store.put(("users", user_id, *PREF_NAMESPACE), key.strip().lower(), {"value": str(value)})
+
+
+def delete_preference(store, user_id: str, key: str) -> None:
+    store.delete(("users", user_id, *PREF_NAMESPACE), key)
+
+
+# Conversation list per traveler, so one user can never open another's thread.
+THREADS_NAMESPACE = ("threads",)
+
+
+def register_thread(store, user_id: str, thread_id: str, title: str) -> None:
+    ns = ("users", user_id, *THREADS_NAMESPACE)
+    if store.get(ns, thread_id) is None:
+        store.put(ns, thread_id, {"title": title[:80]})
+
+
+def list_threads(store, user_id: str) -> list[tuple[str, str, str]]:
+    """[(thread_id, title, updated_at_iso)] newest first."""
+    items = store.search(("users", user_id, *THREADS_NAMESPACE), limit=100)
+    items = sorted(items, key=lambda i: i.updated_at, reverse=True)
+    return [(i.key, i.value.get("title", "Untitled"), i.updated_at.isoformat()) for i in items]
+
+
 @tool
 def recall_preferences() -> dict:
     """Return all saved preferences for the current traveler."""

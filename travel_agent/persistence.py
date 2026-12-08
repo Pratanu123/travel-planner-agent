@@ -22,6 +22,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.store.base import BaseStore
 from langgraph.store.memory import InMemoryStore
 
+from .accounts import AccountService, InMemoryAccountRepository, PostgresAccountRepository
 from .config import settings
 
 
@@ -84,13 +85,15 @@ class Persistence:
     checkpointer: BaseCheckpointSaver
     store: BaseStore
     trips: TripRepository
+    accounts: AccountService
     backend: str  # "postgres" or "memory"
 
 
 def build_persistence(database_url: str | None = None) -> Persistence:
     database_url = database_url if database_url is not None else settings.database_url
     if not database_url:
-        return Persistence(InMemorySaver(), InMemoryStore(), InMemoryTripRepository(), "memory")
+        return Persistence(InMemorySaver(), InMemoryStore(), InMemoryTripRepository(),
+                           AccountService(InMemoryAccountRepository()), "memory")
 
     # Imported lazily so the in-memory path needs no Postgres driver at import time.
     from langgraph.checkpoint.postgres import PostgresSaver
@@ -110,4 +113,5 @@ def build_persistence(database_url: str | None = None) -> Persistence:
     # Idempotent: creates LangGraph's own checkpoint/store tables if missing.
     checkpointer.setup()
     store.setup()
-    return Persistence(checkpointer, store, PostgresTripRepository(pool), "postgres")
+    return Persistence(checkpointer, store, PostgresTripRepository(pool),
+                       AccountService(PostgresAccountRepository(pool)), "postgres")
