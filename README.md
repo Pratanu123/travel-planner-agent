@@ -1,5 +1,7 @@
 # Travel Planner Agent
 
+**Live demo: [travel-planner-agent-pk.streamlit.app](https://travel-planner-agent-pk.streamlit.app/)**
+
 A small, production-shaped **Applied AI** project: a travel-planning agent built with **LangGraph** that researches destinations, estimates budgets, checks the weather, remembers your preferences and produces a structured day-by-day itinerary.
 
 The point of the project is the plumbing around the LLM, not just the prompt:
@@ -10,13 +12,22 @@ The point of the project is the plumbing around the LLM, not just the prompt:
 | Durable short-term memory | Every graph step checkpointed in **Supabase Postgres** (`PostgresSaver`) |
 | Long-term memory | User preferences in the LangGraph **Store** (`PostgresStore`), shared across conversations |
 | Time travel | List checkpoints, **replay** from any step, **fork** with an edited message (Goa → Kerala) and compare branches side by side |
-| Structured output | The final plan is a validated **Pydantic** `Itinerary`, saved to a `trips` table |
+| Structured output | The final plan is a validated **Pydantic** `Itinerary`, saved to a `trips` table and recallable from any later conversation |
 | Cost and latency control | **Redis** semantic cache, message trimming to a token budget, auto-summarisation of long threads |
 | Observability and evals | **LangSmith** tracing on every run, a 19-query tool-selection eval set, versioned prompts |
 | Multi-user on a public URL | New / returning traveler sign-in (username + PIN), onboarding preferences, per-user conversations, trips and cache partitions |
-| UI | **Streamlit** with token and tool-event streaming |
+| UI | **Streamlit** with token and tool-event streaming, light/dark theme toggle |
+| Any LLM | **OpenRouter** (or any OpenAI-compatible API): switch models by changing one setting |
 
 Everything also runs **fully in-memory** with only an LLM key, so you can try it before setting up any infrastructure.
+
+### Using the app
+
+1. **Sign in.** First visit: "I'm new here" → pick a username + PIN and fill in your travel preferences. Later: "I've been here before".
+2. **💬 Plan.** Chat, e.g. *"4 nights near Ooty from Bangalore, ₹30k, vegetarian"*. Tool calls stream in a collapsible status box. Ask it to *"save this itinerary"* and later *"show the itinerary I saved"*.
+3. **⏪ Time Travel.** Pick an earlier message, edit it (*Ooty → Coorg*) and **Fork** to compare both plans side by side, or **Replay** from that point.
+4. **🗂️ Trips.** Every saved itinerary as structured JSON.
+5. **Sidebar.** Your conversations, editable preferences, dark mode toggle, and which backends are active (`Checkpoints: postgres · Cache: redis · Tracing: on`).
 
 ---
 
@@ -173,8 +184,9 @@ The tests use a scripted fake chat model, an in-memory checkpointer and mocked H
 
 1. Create an API key at [smith.langchain.com](https://smith.langchain.com/) → Settings → API Keys.
 2. Set `LANGSMITH_TRACING=true`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`.
-3. Every chat turn is now traced with `prompt_version` and `user_id` as metadata, and the UI shows an **Open last run in LangSmith** button.
-4. Run the eval:
+3. If you picked the **EU** or **APAC** region when signing up, also set `LANGSMITH_ENDPOINT` (`https://eu.api.smith.langchain.com` or `https://apac.api.smith.langchain.com`) and open LangSmith at the matching URL (e.g. `apac.smith.langchain.com`). Otherwise traces are rejected.
+4. Every chat turn is traced with `prompt_version` and `user_id` as metadata. Find them under **Tracing → travel-planner-agent** (not "Monitoring", which is for apps deployed on LangSmith).
+5. Run the eval (results appear under **Datasets & Experiments**):
 
 ```bash
 python -m evals.run_eval --local             # quick check in the terminal
@@ -198,13 +210,28 @@ REDIS_URL = "redis://default:...@...:..."
 LANGSMITH_TRACING = "true"
 LANGSMITH_API_KEY = "lsv2_..."
 LANGSMITH_PROJECT = "travel-planner-agent"
+# LANGSMITH_ENDPOINT = "https://apac.api.smith.langchain.com"   # only for EU/APAC accounts
 ```
+
+After changing secrets, use **⋮ → Reboot app** so the new values are picked up.
 
 `app.py` copies Streamlit secrets into environment variables at startup, so the same code works locally and hosted.
 
 **Why not Vercel?** The agent is a stateful, long-running Python process (streaming, DB connection pools, multi-step tool loops). Streamlit Community Cloud runs it as-is. Vercel's serverless functions fit a stateless API layer better; a later version could split the graph into a FastAPI/LangGraph server and put a Next.js front end on Vercel.
 
 > Note: the username + PIN sign-in keeps travelers' data apart in a public demo, but it is not full authentication (no PIN reset, no email verification). Use Streamlit's built-in OIDC login or another identity provider before storing anything sensitive.
+
+---
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| `database "postgres/sslmode=require" does not exist` | Use `?sslmode=require`, not `/sslmode=require`, at the end of `DATABASE_URL`. |
+| `... is not a valid model ID` | `LLM_MODEL` must be an exact id from [openrouter.ai/models](https://openrouter.ai/models) that supports tool calling. |
+| Sidebar says `Tracing: on` but LangSmith is empty | Wrong region: set `LANGSMITH_ENDPOINT` for EU/APAC accounts, and look under **Tracing** in the same workspace the API key belongs to. |
+| Sidebar says `Checkpoints: memory` on Streamlit Cloud | `DATABASE_URL` is missing from Secrets; profiles and chats will reset on restart. |
+| "I don't have access to your previous itinerary" | Only plans saved via the `build_itinerary` tool are stored; check the **🗂️ Trips** tab. |
 
 ---
 
