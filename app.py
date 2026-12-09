@@ -36,23 +36,20 @@ def get_planner() -> TravelPlanner:
     return TravelPlanner.from_env()
 
 
-def trace_url(run_id: uuid.UUID) -> str | None:
-    if not settings.tracing_enabled:
-        return None
-    try:
-        from langsmith import Client
-
-        client = Client()
-        return client.get_run_url(run=client.read_run(run_id), project_name=settings.langsmith_project)
-    except Exception:
-        return None
-
-
 planner = get_planner()
+
+from travel_agent.theme import theme_css  # noqa: E402
+
+_current = getattr(st.context.theme, "type", None) or "light"
+st.session_state.setdefault("theme_mode", _current)
+with st.sidebar:
+    _dark = st.toggle("🌙 Dark mode", value=st.session_state.theme_mode == "dark", key="theme_toggle")
+st.session_state.theme_mode = "dark" if _dark else "light"
+if st.session_state.theme_mode != _current:
+    st.markdown(theme_css(st.session_state.theme_mode), unsafe_allow_html=True)
 store = planner.persistence.store
 accounts = planner.persistence.accounts
 ss = st.session_state
-ss.setdefault("traces", {})
 
 DIETS = ["No preference", "Vegetarian", "Vegan", "Jain", "Eggetarian", "Non-vegetarian", "Halal"]
 STYLES = ["budget", "mid", "luxury"]
@@ -190,18 +187,6 @@ with st.sidebar:
                 st.rerun()
         st.caption("The agent also saves preferences you mention in chat, e.g. “I'm vegetarian”.")
 
-    if settings.tracing_enabled and st.button("Check LangSmith connection", width="stretch"):
-        try:
-            from langsmith import Client
-
-            client = Client()
-            projects = [p.name for p in client.list_projects(limit=20)]
-            st.success(
-                f"Connected to {client.api_url}. Traces go to project **{settings.langsmith_project}**. "
-                f"Projects visible to this key: {', '.join(projects) or 'none yet'}"
-            )
-        except Exception as exc:
-            st.error(f"LangSmith rejected the connection: {type(exc).__name__}: {str(exc)[:300]}")
     st.caption(
         f"Checkpoints: **{planner.persistence.backend}** · Cache: **{planner.cache_backend}** · "
         f"Tracing: **{'on' if settings.tracing_enabled else 'off'}** · Prompt: **{settings.prompt_version}** · "
@@ -236,7 +221,7 @@ with plan_tab:
 
     if prompt := st.chat_input("Where do you want to go? e.g. 4 days in December, beaches, ₹40k for two"):
         st.chat_message("user").markdown(prompt)
-        run_id = uuid.uuid4()
+        run_id = uuid.uuid4()  # also the LangSmith trace id
         with st.chat_message("assistant"):
             status = st.status("Thinking…", expanded=False)
             placeholder = st.empty()
@@ -263,7 +248,6 @@ with plan_tab:
                          f"Check LLM_MODEL (currently `{settings.openai_model}`) and your API key.")
                 st.stop()
             status.update(state="complete", label="Done")
-        ss.traces[ss.thread_id] = run_id
         ss.thread_is_new = False
         if settings.tracing_enabled:
             try:
@@ -274,8 +258,6 @@ with plan_tab:
                 pass
         st.rerun()
 
-    if (rid := ss.traces.get(ss.thread_id)) and (url := trace_url(rid)):
-        st.link_button("Open last run in LangSmith", url)
 
 # ---------------------------------------------------------------- time travel
 with tt_tab:
