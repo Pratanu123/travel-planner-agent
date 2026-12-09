@@ -227,21 +227,27 @@ with plan_tab:
             status = st.status("Thinking…", expanded=False)
             placeholder = st.empty()
             streamed = ""
-            for ev in planner.stream(prompt, ss.thread_id, user_id, run_id=run_id):
-                if ev.kind == "token":
-                    streamed += ev.data
-                    placeholder.markdown(streamed + "▌")
-                elif ev.kind == "tool_call":
-                    status.update(label=f"Calling {ev.data['name']}…")
-                    status.write(f"🔧 **{ev.data['name']}** `{json.dumps(ev.data['args'])[:300]}`")
-                    streamed = ""  # tokens before a tool call are scratch text
-                    placeholder.empty()
-                elif ev.kind == "tool_result":
-                    status.write(f"✅ {ev.data['name']} → {ev.data['content'][:300]}")
-                elif ev.kind == "cache_hit":
-                    status.update(label=f"Semantic cache hit (similarity {ev.data['score']:.3f})", state="complete")
-                elif ev.kind == "done":
-                    placeholder.markdown(ev.data or streamed)
+            try:
+                for ev in planner.stream(prompt, ss.thread_id, user_id, run_id=run_id):
+                    if ev.kind == "token":
+                        streamed += ev.data
+                        placeholder.markdown(streamed + "▌")
+                    elif ev.kind == "tool_call":
+                        status.update(label=f"Calling {ev.data['name']}…")
+                        status.write(f"🔧 **{ev.data['name']}** `{json.dumps(ev.data['args'])[:300]}`")
+                        streamed = ""  # tokens before a tool call are scratch text
+                        placeholder.empty()
+                    elif ev.kind == "tool_result":
+                        status.write(f"✅ {ev.data['name']} → {ev.data['content'][:300]}")
+                    elif ev.kind == "cache_hit":
+                        status.update(label=f"Semantic cache hit (similarity {ev.data['score']:.3f})", state="complete")
+                    elif ev.kind == "done":
+                        placeholder.markdown(ev.data or streamed)
+            except Exception as exc:  # show provider/config errors in the UI, not a traceback
+                status.update(state="error", label="The model call failed")
+                st.error(f"{type(exc).__name__}: {str(exc)[:400]}\n\n"
+                         f"Check LLM_MODEL (currently `{settings.openai_model}`) and your API key.")
+                st.stop()
             status.update(state="complete", label="Done")
         ss.traces[ss.thread_id] = run_id
         ss.thread_is_new = False
