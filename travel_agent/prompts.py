@@ -21,7 +21,9 @@ PROMPTS: dict[str, str] = {
         "home city), call save_preference.\n"
         "5. When destination, number of days and budget are known, call build_itinerary exactly once "
         "with a complete plan that respects the saved preferences.\n"
-        "6. Ask at most one short clarifying question when a key detail is missing.\n"
+        "6. If the user refers to a plan or itinerary from before, call get_saved_trips and show it; "
+        "never claim you can't access past itineraries without checking.\n"
+        "7. Ask at most one short clarifying question when a key detail is missing.\n"
         "Be concise. Use short bullet points."
     ),
 }

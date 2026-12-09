@@ -15,6 +15,7 @@
   {"query": "Plan a 3 day Goa itinerary for 2 people with a 40000 rupee budget, mid-range", "expected_tools": ["estimate_budget", "build_itinerary"]},
   {"query": "Make me a 4-day Kerala plan, solo, around 25k INR total", "expected_tools": ["estimate_budget", "build_itinerary"]},
   {"query": "I'm vegetarian. Plan a 2-day Varanasi trip on a 10k budget.", "expected_tools": ["save_preference", "build_itinerary"]},
+  {"query": "Show me the itinerary I saved last time", "expected_tools": ["get_saved_trips"]},
   {"query": "Compare the cost of 3 days in Coorg vs 3 days in Darjeeling, mid-range", "expected_tools": ["estimate_budget"]},
   {"query": "Top things to do in Bali and roughly what 5 days would cost", "expected_tools": ["get_attractions", "estimate_budget"]}
 ]

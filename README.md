@@ -12,7 +12,7 @@ The point of the project is the plumbing around the LLM, not just the prompt:
 | Time travel | List checkpoints, **replay** from any step, **fork** with an edited message (Goa → Kerala) and compare branches side by side |
 | Structured output | The final plan is a validated **Pydantic** `Itinerary`, saved to a `trips` table |
 | Cost and latency control | **Redis** semantic cache, message trimming to a token budget, auto-summarisation of long threads |
-| Observability and evals | **LangSmith** tracing on every run, an 18-query tool-selection eval set, versioned prompts |
+| Observability and evals | **LangSmith** tracing on every run, a 19-query tool-selection eval set, versioned prompts |
 | Multi-user on a public URL | New / returning traveler sign-in (username + PIN), onboarding preferences, per-user conversations, trips and cache partitions |
 | UI | **Streamlit** with token and tool-event streaming |
 
@@ -57,6 +57,7 @@ flowchart LR
 | `get_weather` | 1–7 day forecast from [Open-Meteo](https://open-meteo.com/) (free, no key) |
 | `save_preference` / `recall_preferences` | Long-term traveler preferences (diet, flight timing, budget style…) |
 | `build_itinerary` | Takes a full Pydantic `Itinerary` as arguments, validates it, saves it to `trips` |
+| `get_saved_trips` | Brings back the traveler's saved itineraries from any earlier conversation (optionally by destination) |
 
 > The destination catalogue and costs in `travel_agent/data.py` are hand-written, illustrative figures for learning. They are **not** live prices.
 
@@ -105,7 +106,7 @@ Only the **first question of a new thread** is cached, because later turns depen
 app.py                     Streamlit UI (chat, Time Travel, Trips)
 travel_agent/
   graph.py                 StateGraph: agent / tools / summarize, trimming, routing
-  tools.py                 The 7 tools
+  tools.py                 The 8 tools
   models.py                Pydantic Itinerary / DayPlan / Activity
   persistence.py           PostgresSaver + PostgresStore + trips repo (in-memory fallback)
   cache.py                 Redis semantic cache + session data (in-memory fallback)
@@ -115,7 +116,7 @@ travel_agent/
   runtime.py               Wires everything together, streaming events for the UI
   data.py                  Small destination catalogue
 evals/
-  dataset.json             18 queries with expected tool calls
+  dataset.json             19 queries with expected tool calls
   run_eval.py              Tool-selection evaluator (local or LangSmith experiment)
 migrations/001_init.sql    trips table for Supabase
 migrations/002_travelers.sql  traveler accounts (username + hashed PIN)

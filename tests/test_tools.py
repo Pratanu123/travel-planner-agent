@@ -91,3 +91,21 @@ def test_preferences_roundtrip(monkeypatch):
     assert T.recall_preferences.invoke({}) == {"diet": "vegetarian", "flights": "no flights before 9am"}
     # Other users don't see them.
     assert T.load_preferences(store, "someone-else") == {}
+
+
+def test_get_saved_trips_is_per_user_and_filterable(monkeypatch):
+    trips = InMemoryTripRepository()
+    plan = lambda dest: {"destination": dest, "days": [{"day": 1, "theme": "t",
+                         "activities": [{"time_of_day": "morning", "title": f"{dest} walk"}]}]}
+    trips.save("u1", "t1", plan("Ooty"))
+    trips.save("u1", "t2", plan("Goa"))
+    trips.save("u2", "t3", plan("Kerala (Alleppey & Munnar)"))
+    tool = T.make_get_saved_trips(trips)
+    monkeypatch.setattr(T, "get_config", lambda: {"configurable": {"user_id": "u1"}})
+    out = tool.invoke({})
+    assert "Ooty walk" in out and "Goa walk" in out and "Kerala" not in out
+    assert out.index("Goa") < out.index("Ooty")  # newest first
+    only = tool.invoke({"destination": "ooty"})
+    assert "Ooty walk" in only and "Goa walk" not in only
+    monkeypatch.setattr(T, "get_config", lambda: {"configurable": {"user_id": "nobody"}})
+    assert tool.invoke({}).startswith("No saved itineraries")

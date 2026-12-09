@@ -223,14 +223,41 @@ def make_build_itinerary(trips: TripRepository) -> BaseTool:
     return build_itinerary
 
 
+def make_get_saved_trips(trips: TripRepository) -> BaseTool:
+    @tool("get_saved_trips")
+    def get_saved_trips(destination: str | None = None, limit: int = 3) -> str:
+        """Fetch itineraries this traveler saved earlier (in any conversation),
+        newest first. Use when the user asks to show, continue or modify a
+        previous plan. Optionally filter by destination."""
+        rows = trips.list_for_user(_user_id(), limit=20)
+        if destination:
+            needle = destination.strip().lower()
+            rows = [r for r in rows if needle in str(r.get("destination", "")).lower()]
+        if not rows:
+            return "No saved itineraries found for this traveler" + (f" matching '{destination}'." if destination else ".")
+        out = []
+        for r in rows[: max(1, min(limit, 5))]:
+            itinerary = r["itinerary"]
+            if isinstance(itinerary, str):
+                import json as _json
+
+                itinerary = _json.loads(itinerary)
+            plan = Itinerary.model_validate(itinerary)
+            out.append(f"Saved {str(r['created_at'])[:10]} (trip {r['id']}):\n{plan.to_markdown()}")
+        return "\n\n---\n\n".join(out)
+
+    return get_saved_trips
+
+
 def build_tools(trips: TripRepository) -> list[BaseTool]:
     return [
         search_destinations, get_attractions, estimate_budget, get_weather,
         save_preference, recall_preferences, make_build_itinerary(trips),
+        make_get_saved_trips(trips),
     ]
 
 
 TOOL_NAMES = [
     "search_destinations", "get_attractions", "estimate_budget", "get_weather",
-    "save_preference", "recall_preferences", "build_itinerary",
+    "save_preference", "recall_preferences", "build_itinerary", "get_saved_trips",
 ]
