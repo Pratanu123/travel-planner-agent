@@ -190,6 +190,18 @@ with st.sidebar:
                 st.rerun()
         st.caption("The agent also saves preferences you mention in chat, e.g. “I'm vegetarian”.")
 
+    if settings.tracing_enabled and st.button("Check LangSmith connection", width="stretch"):
+        try:
+            from langsmith import Client
+
+            client = Client()
+            projects = [p.name for p in client.list_projects(limit=20)]
+            st.success(
+                f"Connected to {client.api_url}. Traces go to project **{settings.langsmith_project}**. "
+                f"Projects visible to this key: {', '.join(projects) or 'none yet'}"
+            )
+        except Exception as exc:
+            st.error(f"LangSmith rejected the connection: {type(exc).__name__}: {str(exc)[:300]}")
     st.caption(
         f"Checkpoints: **{planner.persistence.backend}** · Cache: **{planner.cache_backend}** · "
         f"Tracing: **{'on' if settings.tracing_enabled else 'off'}** · Prompt: **{settings.prompt_version}** · "
@@ -253,6 +265,13 @@ with plan_tab:
             status.update(state="complete", label="Done")
         ss.traces[ss.thread_id] = run_id
         ss.thread_is_new = False
+        if settings.tracing_enabled:
+            try:
+                from langchain_core.tracers.langchain import wait_for_all_tracers
+
+                wait_for_all_tracers()
+            except Exception:
+                pass
         st.rerun()
 
     if (rid := ss.traces.get(ss.thread_id)) and (url := trace_url(rid)):
