@@ -66,7 +66,14 @@ LANGSMITH_API_KEY=lsv2_...
 LANGSMITH_PROJECT=travel-planner-agent
 ```
 
-The project appears in LangSmith after the first chat message.
+If you chose a non-US region when signing up (your LangSmith URL starts with `eu.` or `apac.`), also set the matching API endpoint, otherwise traces are silently rejected:
+
+```dotenv
+LANGSMITH_ENDPOINT=https://apac.api.smith.langchain.com   # APAC
+# LANGSMITH_ENDPOINT=https://eu.api.smith.langchain.com   # EU
+```
+
+The project appears under **Tracing** after the first chat message. The sidebar's **Check LangSmith connection** button shows the exact error if it doesn't.
 
 ---
 
