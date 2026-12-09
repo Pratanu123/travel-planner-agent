@@ -16,8 +16,10 @@ try:
 except Exception:  # no secrets.toml locally -> rely on .env
     _secrets = {}
 for _k, _v in _secrets.items():
-    if isinstance(_v, str):
-        os.environ.setdefault(_k, _v)
+    if isinstance(_v, bool):  # TOML `KEY = true` (no quotes) arrives as a bool
+        os.environ[_k] = "true" if _v else "false"
+    elif isinstance(_v, (str, int, float)):
+        os.environ[_k] = str(_v)
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage  # noqa: E402
 
